@@ -424,6 +424,40 @@ describe("config directories", () => {
     });
   });
 
+  it("adds Cheaper Inference from provider.env without replacing the main route", async () => {
+    const home = await mkdtemp(join(tmpdir(), "linghun-home-"));
+    const project = await mkdtemp(join(tmpdir(), "linghun-config-"));
+    vi.stubEnv("LINGHUN_CONFIG_DIR", join(home, ".linghun"));
+    vi.stubEnv("LINGHUN_CHEAPER_INFERENCE_API_KEY", undefined);
+    vi.stubEnv("LINGHUN_CHEAPER_INFERENCE_MODEL", undefined);
+    await mkdir(join(home, ".linghun"), { recursive: true });
+    const path = getProviderEnvPath(home);
+    await writeFile(path, "LINGHUN_CHEAPER_INFERENCE_API_KEY=\n", "utf8");
+    const original = await loadConfig(project);
+    expect(original.providers["cheaper-inference"]).toBeUndefined();
+
+    await writeFile(path, "LINGHUN_CHEAPER_INFERENCE_API_KEY=test-key\n", "utf8");
+    const configured = await loadConfig(project);
+    expect(configured.providers["cheaper-inference"]).toMatchObject({
+      type: "openai-compatible",
+      baseUrl: "https://api.cheaperinference.com/v1",
+      endpointProfile: "chat_completions",
+      apiKey: "test-key",
+      model: "gpt-5.4-mini",
+    });
+    expect(configured.defaultModel).toBe(original.defaultModel);
+    expect(configured.modelRoutes).toEqual(original.modelRoutes);
+
+    vi.stubEnv("LINGHUN_CHEAPER_INFERENCE_API_KEY", "shell-key");
+    vi.stubEnv("LINGHUN_CHEAPER_INFERENCE_MODEL", "vendor/chat");
+    const { providers } = await loadConfig(project);
+    expect(providers["cheaper-inference"]?.apiKey).toBe("shell-key");
+    expect(resolveModelSelection("cheaper-inference:vendor/chat", providers)).toMatchObject({
+      provider: "cheaper-inference",
+      model: "vendor/chat",
+    });
+  });
+
   it("registers Atlara as a first-class OpenAI-compatible provider and resolves its default model", () => {
     const atlara = defaultConfig.providers.atlara;
 
